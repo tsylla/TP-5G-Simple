@@ -118,6 +118,7 @@ tp-5g-rfsim/
 ├── oai_db.sql                 # base des abonnés
 └── conf/
     └── gnb.conf               # configuration du gNB
+    |__ nrue.uicc.yaml         # configuration de l'ue
 ```
 
 Les UE n'ont pas de fichier de configuration : leurs paramètres sont passés en ligne de commande dans le compose.
@@ -425,8 +426,17 @@ Affichez le modèle de canal en cours :
 channelmod show current
 ```
 
-Le modèle d'indice `0` est celui appliqué au signal reçu par l'UE (DL). Relevez son type et la valeur actuelle de `noise_power_dB`.
+La commande affiche deux modèles. Seul le modèle d'indice `0` (`rfsimu_channel_enB0`, `model owner: rfsimulator`) est utilisé par l'UE : il s'applique au signal qu'il reçoit du gNB, donc au DL. Le modèle `1` (`model owner: not set`) n'est pas utilisé.
+ 
+Sur la ligne `max Doppler: ... path loss: ... noise: ...` du modèle 0, relevez :
+ 
+| Champ | Valeur initiale |
+|---|---|
+| Type de modèle | |
+| `path loss` (dB) | |
+| `noise` (dB) | |
 
+Le champ `noise` correspond au paramètre `noise_power_dB` que vous allez modifier.
 ### 4.2 Trafic de fond
 
 Pour que le gNB adapte le MCS, il faut du trafic DL vers l'UE 1. Depuis le premier terminal, lancez un flux UDP au débit de référence `$D` pendant 10 minutes, en arrière-plan :
