@@ -104,7 +104,7 @@ git clone https://github.com/tsylla/TP-5G-Simple.git tp-5g-rfsim
 **Toutes les commandes du TP se lancent depuis ce dossier**, car le compose référence les fichiers de configuration par des chemins relatifs.
 
 ```bash
-cd ~/tp-5g-rfsims
+cd ~/tp-5g-rfsim
 ls -R
 ```
 
@@ -116,12 +116,13 @@ tp-5g-rfsim/
 ├── docker-compose.yaml        # compose OAI adapté : cœur, gNB, 2 UE avec émulateur de canal
 ├── mini_nonrf_config.yaml     # configuration du cœur (AMF, SMF, UPF)
 ├── oai_db.sql                 # base des abonnés
+├── mysql-healthcheck.sh       # test de bon démarrage de la base
 └── conf/
-    └── gnb.conf               # configuration du gNB
-    |__ nrue.uicc.yaml         # configuration de l'ue
+    ├── gnb.sa.band78.106prb.rfsim.yaml   # configuration du gNB
+    └── nrue.uicc.yaml                    # configuration des UE (carte SIM, modèle de canal)
 ```
 
-Les UE n'ont pas de fichier de configuration : leurs paramètres sont passés en ligne de commande dans le compose.
+Les deux UE partagent le même fichier `nrue.uicc.yaml`. Les paramètres propres à chaque UE (IMSI, adresse du gNB, options) sont passés en ligne de commande dans le compose.
 
 ### Téléchargement des images
 
@@ -181,7 +182,8 @@ Depuis le dossier du TP (`~/tp-5g-rfsim`), les fichiers suivants nous intéresse
 | `docker-compose.yaml` | Description des conteneurs, des réseaux et des fichiers montés |
 | `mini_nonrf_config.yaml` | Configuration commune des fonctions du cœur (AMF, SMF, UPF) |
 | `oai_db.sql` | Base de données des abonnés, chargée au démarrage de MySQL |
-| `conf/gnb.conf` | Configuration du gNB (PLMN, TAC, tranche, adresse de l'AMF, paramètres radio) |
+| `conf/gnb.sa.band78.106prb.rfsim.yaml` | Configuration du gNB (PLMN, TAC, tranche, adresse de l'AMF, paramètres radio) |
+| `conf/nrue.uicc.yaml` | Configuration des UE : carte SIM simulée (IMSI, K, OPc, DNN, tranche) et modèle de canal |
 
 ### 1.1 Identité du réseau et tranche
 
@@ -203,13 +205,19 @@ grep -n -i -E "mcc|mnc|tac|sst|sd:|dnn|ipv4_subnet" mini_nonrf_config.yaml
 
 ### 1.2 Abonnés
 
-Les abonnés autorisés sont déclarés dans la table `users` :
+Les abonnés autorisés sont déclarés dans la table `users`. La base en contient plusieurs ; affichez uniquement les deux utilisés dans ce TP :
 
 ```bash
-grep -n "INSERT INTO \`users\`" -A2 oai_db.sql
+grep -E "INSERT INTO \`users\` VALUES \('20899010000110[01]'" oai_db.sql
 ```
 
-Relevez l'IMSI, la clé K et l'OPc de chaque abonné : ils servent au tableau de cohérence ci-dessous.
+Dans chaque ligne, le premier champ est l'IMSI, le premier champ en `0x...` est la clé K (colonne `key`) et le dernier champ en `0x...` est l'OPc (colonne `OPc`). La liste complète des colonnes est donnée par :
+
+```bash
+sed -n '/CREATE TABLE `users`/,/;/p' oai_db.sql
+```
+
+Relevez l'IMSI, la clé K et l'OPc des deux abonnés : ils servent au tableau de cohérence ci-dessous.
 
 ### 1.3 Cohérence avec le gNB et les UE
 
@@ -222,17 +230,25 @@ grep -n -A15 "oai-nr-ue:" docker-compose.yaml
 grep -n -A15 "oai-nr-ue2:" docker-compose.yaml
 ```
 
-Puis complétez le tableau de cohérence à l'aide de `conf/gnb.conf` et des options `USE_ADDITIONAL_OPTIONS` des UE :
+Affichez ensuite les fichiers de configuration du gNB et des UE :
+
+```bash
+grep -n -i -E "mcc|mnc|tac|sst|sd:|amf_ip|ipv4" conf/gnb.sa.band78.106prb.rfsim.yaml
+grep -n -A8 "uicc0" conf/nrue.uicc.yaml
+```
+
+Puis complétez le tableau de cohérence :
 
 | Paramètre | Cœur (`mini_nonrf_config.yaml` / `oai_db.sql`) | gNB | UE 1 | UE 2 |
 |---|---|---|---|---|
 | IMSI | | – | | |
 | MCC / MNC | | | *(déduits de l'IMSI)* | *(déduits de l'IMSI)* |
 | TAC | | | – | – |
-| SST / SD | | | – | – |
-| DNN | | – | – | – |
+| SST / SD | | | | |
+| DNN | | – | | |
+| K / OPc | | – | | |
 
-**Remarque.** Seul l'IMSI des UE est fixé dans le compose (`--uicc0.imsi`). Les autres paramètres de la carte SIM simulée (K, OPc, DNN, tranche) sont les valeurs par défaut de l'image `oai-nr-ue`, qui correspondent à celles de la base.
+**Remarque.** Le fichier `nrue.uicc.yaml` contient un IMSI, mais l'option `--uicc0.imsi` du compose est prioritaire sur la valeur du fichier. C'est ce qui permet aux deux UE de partager le même fichier tout en ayant des identités différentes.
 
 **Q1.1.** Que se passerait-il si l'OPc d'un UE différait de celui enregistré dans la base ? À quelle étape l'erreur apparaîtrait-elle ?
 
@@ -427,16 +443,17 @@ channelmod show current
 ```
 
 La commande affiche deux modèles. Seul le modèle d'indice `0` (`rfsimu_channel_enB0`, `model owner: rfsimulator`) est utilisé par l'UE : il s'applique au signal qu'il reçoit du gNB, donc au DL. Le modèle `1` (`model owner: not set`) n'est pas utilisé.
- 
+
 Sur la ligne `max Doppler: ... path loss: ... noise: ...` du modèle 0, relevez :
- 
+
 | Champ | Valeur initiale |
 |---|---|
 | Type de modèle | |
 | `path loss` (dB) | |
 | `noise` (dB) | |
 
-Le champ `noise` correspond au paramètre `noise_power_dB` que vous allez modifier.
+Le champ `noise` correspond au paramètre `noise_power_dB` que vous allez modifier. Sa valeur initiale est fixée dans la section `channelmod` de `conf/nrue.uicc.yaml`.
+
 ### 4.2 Trafic de fond
 
 Pour que le gNB adapte le MCS, il faut du trafic DL vers l'UE 1. Depuis le premier terminal, lancez un flux UDP au débit de référence `$D` pendant 10 minutes, en arrière-plan :
@@ -453,12 +470,15 @@ Dans la console telnet, augmentez le bruit palier par palier. **Attendez environ
 
 ```
 channelmod modify 0 noise_power_dB <valeur>
+channelmod show current
 ```
+
+Vérifiez à chaque fois que le champ `noise` du modèle 0 a bien pris la nouvelle valeur.
 
 | `noise_power_dB` | MCS DL UE 1 | BLER DL UE 1 | MCS DL UE 2 (témoin) |
 |---|---|---|---|
-| valeur initiale | | | |
-| -20 | | | |
+| valeur initiale (-19) | | | |
+| -15 | | | |
 | -10 | | | |
 | -5 | | | |
 | 0 | | | |
@@ -476,10 +496,10 @@ Arrêtez le trafic de fond :
 docker exec rfsim5g-oai-ext-dn pkill iperf
 ```
 
-Pour revenir plus tard à un canal non bruité :
+Pour revenir plus tard au canal de départ, remettez la valeur initiale relevée en 4.1 :
 
 ```
-channelmod modify 0 noise_power_dB -100
+channelmod modify 0 noise_power_dB -19
 ```
 
 **Q4.1.** Comment le MCS et le BLER de l'UE 1 évoluent-ils quand le bruit augmente ? Par quels retours de l'UE (CQI, acquittements HARQ) le gNB détecte-t-il la dégradation ? Pourquoi l'UE 2 n'est-il pas affecté ?
